@@ -2,14 +2,14 @@
 
 This page records the original Phase 6 acceptance run. The current workflows,
 reporting contract, and interface checks are described in
-[Integration scenarios](INTEGRATION_SCENARIOS.md).
+[Integration scenarios](../integration-scenarios.md).
 
 This release verifies the four local SAP Business One Service Layer profiles
 listed below. SAP's published interfaces informed the entity names, wire
 conventions, base-document links, and workflows. The validation suite runs against
 the emulator. **Shaurya Cement parity remains unverified.** The profile names
-identify compatibility targets. See the SAP references in [Phase 1](PHASE1.md),
-[Phase 3](PHASE3.md), [Phase 4](PHASE4.md), and [Phase 5](PHASE5.md).
+identify compatibility targets. See the SAP references in [Phase 1](../contracts/purchasing-basics.md),
+[Phase 3](../contracts/stores.md), [Phase 4](../contracts/service-layer-profiles.md), and [Phase 5](../contracts/purchasing-production-and-dispatch.md).
 
 ## Profile selection
 
@@ -27,7 +27,7 @@ under another profile preserves its business records and requires a fresh login.
 V4 responses use `OData-Version: 4.0`, `@odata.context`, `@odata.nextLink`,
 and string error codes and messages. Legacy response dates and times retain the
 shared ISO string representation. Legacy coverage is defined by the listed wire
-conventions and the [Phase 4 contract](PHASE4.md).
+conventions and the [Phase 4 contract](../contracts/service-layer-profiles.md).
 
 ## Business API shared by all profiles
 
@@ -78,8 +78,8 @@ posting transaction checks outbound stock and linked copy limits. Quantity
 inputs accept JSON numbers and decimal strings up to 999999999.999999, with at
 most six fractional places and one inventory unit per item. State uses
 fixed-point arithmetic and JSON reads can round large fractional balances.
-See the exact payloads and local rules in [Phase 1](PHASE1.md),
-[Phase 3](PHASE3.md), and [Phase 5](PHASE5.md).
+See the exact payloads and local rules in [Phase 1](../contracts/purchasing-basics.md),
+[Phase 3](../contracts/stores.md), and [Phase 5](../contracts/purchasing-production-and-dispatch.md).
 
 ## Query and polling limits
 
@@ -88,7 +88,7 @@ See the exact payloads and local rules in [Phase 1](PHASE1.md),
   top-level fields, including line collections. Filtering and sorting cover
   documented scalar fields. Filters use the typed comparison operators `eq`,
   `ne`, `gt`, `ge`, `lt`, and `le`, with `and`, `or`, and parentheses. Strings
-  are case-sensitive. See [Phase 2](PHASE2.md) for literal and ordering rules.
+  are case-sensitive. See [Phase 2](../contracts/queries-and-sessions.md) for literal and ordering rules.
 - The default page size is 20 (`--page-size`). A standalone
   `Prefer: odata.maxpagesize=N` header overrides it per request, including on
   continuations. Zero turns off server paging. Follow the supplied next link.
@@ -96,11 +96,11 @@ See the exact payloads and local rules in [Phase 1](PHASE1.md),
   tie-breaker for explicit order. An overlapping modification read or later
   key scan can reconcile changes after backfill. Update timestamps use UTC at
   one-second resolution where exposed. Earlier migrated documents may have
-  null timestamps. See [Phase 2](PHASE2.md).
+  null timestamps. See [Phase 2](../contracts/queries-and-sessions.md).
 - V3 adds collection `$inlinecount=allpages` or `none`, with a string
   `odata.count` for `allpages` after filtering and before skip/top. It accepts
   quoted ISO date/time and `datetime'YYYY-MM-DD'` date literals in filters.
-  See [Phase 4](PHASE4.md).
+  See [Phase 4](../contracts/service-layer-profiles.md).
 
 ## Optional APIs
 
@@ -123,7 +123,7 @@ SELECT ItemCode, ItemName FROM OITM ORDER BY ItemCode
 
 The emulator matches the two templates and evaluates them against company-scoped
 business reads. SQL joins, arbitrary expressions, and database drivers are
-outside the scope. [Phase 4 contract](PHASE4.md)
+outside the scope. [Phase 4 contract](../contracts/service-layer-profiles.md)
 
 ### Webhooks
 
@@ -153,7 +153,7 @@ Retries preserve the event ID and delivery state across restart. Defaults are
 2 seconds for initial retry delay, 3 additional attempts, 10 seconds for the
 callback timeout, 24 hours for delivery TTL, and 30 days for retention. Retention
 must be at least TTL. Polling remains available to reconcile expired events.
-The full request formats and `--event-*` flags are in [Phase 4](PHASE4.md).
+The full request formats and `--event-*` flags are in [Phase 4](../contracts/service-layer-profiles.md).
 
 ## Fidelity, release limits, and data policy
 
@@ -194,10 +194,10 @@ servers and webhook receivers and leaves no regular instance state or database.
 
 | Capability | Test evidence |
 | --- | --- |
-| Discovery lists all 17 business sets, fresh collections are empty, and a partial GRPO and invalid base line leave the expected PO and stock state through restart | [`test_purchase_receipt_persists_over_restart`](tests/test_phase1.py#L175) |
-| Projection, filters, order, pages, legacy database reads, backfill, sessions, roles, company isolation, and competing receipts | [`test_phase2.py`](tests/test_phase2.py) |
-| Stock moves and rollbacks, vendor returns, physical counts, stale cutoff, and PO, receipt, and count actions | [`test_phase3.py`](tests/test_phase3.py) |
-| V3 envelopes and namespaces, inline counts and continuations, actions, and persisted state across a profile switch | [`test_legacy_protocol_and_shared_state`](tests/test_phase4.py#L171) |
-| SQL definitions, both templates, continuations, permissions, and company scope | [`test_sql_templates_paging_permissions_and_company_isolation`](tests/test_phase4.py#L223) |
-| Webhook handshake, delivery retries, restart, replay and resume, ordinary delivery pause, TTL and retention, and polling fallback | [`test_phase4.py`](tests/test_phase4.py) |
-| Linked purchasing and dispatch, direct invoices and credit limits, manual production and stock effects, rejected writes, permissions, and restart | [`test_phase5.py`](tests/test_phase5.py) |
+| Discovery lists all 17 business sets, fresh collections are empty, and a partial GRPO and invalid base line leave the expected PO and stock state through restart | [`test_purchase_receipt_persists_over_restart`](../../tests/test_phase1.py#L196) |
+| Projection, filters, order, pages, legacy database reads, backfill, sessions, roles, company isolation, and competing receipts | [`test_phase2.py`](../../tests/test_phase2.py) |
+| Stock moves and rollbacks, vendor returns, physical counts, stale cutoff, and PO, receipt, and count actions | [`test_phase3.py`](../../tests/test_phase3.py) |
+| V3 envelopes and namespaces, inline counts and continuations, actions, and persisted state across a profile switch | [`test_legacy_protocol_and_shared_state`](../../tests/test_phase4.py#L171) |
+| SQL definitions, both templates, continuations, permissions, and company scope | [`test_sql_templates_paging_permissions_and_company_isolation`](../../tests/test_phase4.py#L223) |
+| Webhook handshake, delivery retries, restart, replay and resume, ordinary delivery pause, TTL and retention, and polling fallback | [`test_phase4.py`](../../tests/test_phase4.py) |
+| Linked purchasing and dispatch, direct invoices and credit limits, manual production and stock effects, rejected writes, permissions, and restart | [`test_phase5.py`](../../tests/test_phase5.py) |

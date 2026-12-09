@@ -21,7 +21,7 @@ empty. Tests create disposable records.
 
 [SAP export documentation](https://help.sap.com/docs/SAP_BUSINESS_ONE/68a2e87fb29941b5bf959a184d9c6727/4505bc1f24a70489e10000000a155369.html)
 · [SAP DI API documentation](https://help.sap.com/docs/SAP_BUSINESS_ONE/a2c93a1c88a24f1faeee3d3f62fbde7a/1c66e99da4864964ac11bb74e49786b8.html)
-· [Service Layer profiles and limits](PHASE6.md)
+· [Service Layer profiles and limits](releases/phase-6.md)
 
 ## Export from a local company
 
@@ -651,7 +651,7 @@ for comparing the emulated read calls with a real SAP runtime.
 | Ingestion lifecycle | Initial full load, changes, restart, retries, duplicate and out-of-order file delivery, missing or corrupt chunks, limited permissions, reconciliation after downtime | Service Layer paging and reconciliation, checked snapshot/change bundles, and SQLite joins are locally tested. An ingestion client's checkpoint and retry behavior is verified when the product is connected. |
 | Product types and quantity rules | Multi-line trade, fixed unit conversions, batches, serials, bins, stock policies, multiple stores and companies | Multi-warehouse stock, explicit allocations, stock transfers and counts, and per-company reporting. Release-only management, automatic allocations, and negative-stock policies remain open. |
 | Purchasing and dispatch | Partial orders, receipts and invoices, weighbridge quantities, approvals and external identifiers | Trade chains, A/P and A/R credits and returns, receipt reversals, and configurable document UDFs and weighbridge exports. Site approvals and device protocols require representative examples. |
-| Production and planning | BOMs, backflush, production variants, resource capacity, and material requirements | Standard and special orders, rejection, disassembly, by-products, WIP variance, open warehouse availability, dated multilevel MRP and day-level resource capacity. [Production workflows](PHASE5.md) |
+| Production and planning | BOMs, backflush, production variants, resource capacity, and material requirements | Standard and special orders, rejection, disassembly, by-products, WIP variance, open warehouse availability, dated multilevel MRP and day-level resource capacity. [Production workflows](contracts/purchasing-production-and-dispatch.md) |
 | Finance and reporting | Inventory values, landed costs, taxes, currencies, periods, payments and aging | Four valuation methods, revaluation, landed costs, basic VAT and exchange rates, posting controls, local financial journals, cash and bank transfer applications, local-currency internal reconciliation, and historical aging. |
 
 Native HANA and Windows COM verification need their respective runtimes.

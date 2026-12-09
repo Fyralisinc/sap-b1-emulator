@@ -69,11 +69,12 @@ same state directory under another profile retains its business records.
 | `sl-v4-2405-sqlqueries` | `/b1s/v2/` | Two allowlisted, read-only named query templates |
 | `sl-v4-2602-events` | `/b1s/v2/` | Opt-in, loopback webhook deliveries for business partner creation |
 
-[Phase 4 contract](PHASE4.md) lists the exact query templates, permissions,
-webhook subscription and handshake formats, and retry settings.
-[Integration scenarios](INTEGRATION_SCENARIOS.md) covers file exports, weighbridge
-fields, reporting databases, the Windows Automation bridge, and HTTPS deployment.
-Enable [inventory valuation](INTEGRATION_SCENARIOS.md#inventory-valuation-and-journals)
+[Service Layer profiles](docs/contracts/service-layer-profiles.md) documents
+query templates, permissions, webhooks, and retries.
+[Integration scenarios](docs/integration-scenarios.md) covers file exports,
+weighbridge fields, reporting databases, the Windows Automation bridge, and
+HTTPS deployment.
+Enable [inventory valuation](docs/integration-scenarios.md#inventory-valuation-and-journals)
 before entering stock for a company that will use inventory journals or
 nonperpetual valuation reports.
 
@@ -83,12 +84,23 @@ nonperpetual valuation reports.
 ./b1emu test
 ```
 
-The acceptance suite uses its own temporary companies and TLS material and
-removes them at teardown. It does not write to the ordinary instance.
-[Phase 6 release manifest](PHASE6.md) lists verified capabilities and release limits.
-[Reference compatibility](REFERENCE_COMPATIBILITY.md) describes the read-only comparison probe.
-[Native client checks](INTEGRATION_SCENARIOS.md#native-client-checks) covers SQL Server, HANA, and the Windows DI API reference probe.
-[Phase 1 contract](PHASE1.md) lists the baseline fields and workflow.
-[Phase 2 contract](PHASE2.md) covers query syntax, account roles, and recovery.
-[Phase 3 contract](PHASE3.md) covers stores transactions, counts, and reversals.
-[Purchasing, production, and dispatch](PHASE5.md) describes the document and stock workflows.
+The acceptance suite creates temporary companies and TLS material and removes
+them at teardown. The [native reporting checks](docs/integration-scenarios.md#native-client-checks)
+cover SQL Server and HANA. [Reference compatibility](docs/reference-compatibility.md)
+describes the probes for comparison with a real SAP Business One installation.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`b1emu`](b1emu) | Command-line entry point for setup, serving, reporting, and tests. |
+| [`b1emu_lib/`](b1emu_lib/) | Service Layer, SQLite persistence, business workflows, and reporting. |
+| [`scripts/`](scripts/) | Native reporting and reference probes, plus the Windows Automation registration script. |
+| [`tests/`](tests/) | Regression and acceptance tests. |
+| [`docs/`](docs/) | Integration and reference guides, workflow contracts, and release records. |
+
+The workflow contracts cover [purchase orders and receipts](docs/contracts/purchasing-basics.md),
+[queries and sessions](docs/contracts/queries-and-sessions.md), [stores](docs/contracts/stores.md),
+and [purchasing, production, and dispatch](docs/contracts/purchasing-production-and-dispatch.md).
+The [Phase 6 release record](docs/releases/phase-6.md) preserves the original
+acceptance scope and results.

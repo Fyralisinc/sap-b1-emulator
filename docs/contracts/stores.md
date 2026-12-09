@@ -65,8 +65,8 @@ places. A transfer uses the same converted quantity at both warehouses.
 
 Unit and group masters support create and read. The conversion rules use fixed
 ratios. Sales and purchasing documents use the corresponding item defaults and
-allow [explicit or inherited units](PHASE5.md#sales-and-purchasing-units-of-measure).
-Physical counts also support fixed units. [Production orders](PHASE5.md#production)
+allow [explicit or inherited units](purchasing-production-and-dispatch.md#sales-and-purchasing-units-of-measure).
+Physical counts also support fixed units. [Production orders](purchasing-production-and-dispatch.md#production)
 use the inventory units defined on the items. Dynamic weight and user-defined
 conversion factors require separate support.
 [SAP Business One UoM group definitions](https://help.sap.com/docs/SAP_BUSINESS_ONE/68a2e87fb29941b5bf959a184d9c6727/29c55e53f72b6757e10000000a44538d.html)

@@ -89,8 +89,8 @@ to the saved report to identify which client configuration the result covers.
 | --- | --- |
 | Current v4 Service Layer | Exact build, engine and access configuration. Run the read probe, then compare a controlled sandbox receipt, session restrictions, and backfill under change. |
 | Legacy v3 access | Run the same check on the exposed v3 route when the deployment supports it. Compare EDM types, date and time formats, numeric error codes, and continuation syntax. |
-| HANA and SQL Server | The [native reporting checks](INTEGRATION_SCENARIOS.md#native-client-checks) exercise the emulator's SQL exports on each engine. For Service Layer comparisons, record the database engine and run the same read probe against each reference in scope. |
-| Windows DI API | Run the [Windows reference probe](INTEGRATION_SCENARIOS.md#windows-di-api-reference-probe) with a matching COM runtime and existing test documents. Record which lookups ran and the company database version. |
+| HANA and SQL Server | The [native reporting checks](integration-scenarios.md#native-client-checks) exercise the emulator's SQL exports on each engine. For Service Layer comparisons, record the database engine and run the same read probe against each reference in scope. |
+| Windows DI API | Run the [Windows reference probe](integration-scenarios.md#windows-di-api-reference-probe) with a matching COM runtime and existing test documents. Record which lookups ran and the company database version. |
 | On-premises private and partner-hosted access | Run from the intended client network. Record the route, trust chain, authentication, and exposed interfaces. Exercises requiring a callback need the actual callback path. |
 | SQLQueries and native webhooks | Check the permitted query and role with the exact build. For events, compare the company catalog and an approved sandbox delivery, retry, and replay. These checks are separate from the purchase probe. |
 | Shaurya-specific workflows | Compare approved samples and settings for stores, counts, posting, returns, and production. Native database clients, DI API, and partner exports each require their own authorized reference when selected. |

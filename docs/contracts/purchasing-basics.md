@@ -7,7 +7,7 @@ and [Document Lines SDK reference](https://help.sap.com/doc/089315d8d0f8475a9fc8
 guide this contract. Local validations, error text, document sequences, and minimal
 schemas are emulator choices without an FP 2405 reference comparison.
 This document describes the original single-line release. The [current
-purchasing contract](PHASE5.md#purchasing-and-sales) includes multi-line orders
+purchasing contract](purchasing-production-and-dispatch.md#purchasing-and-sales) includes multi-line orders
 and receipts.
 
 ## Public HTTPS surface

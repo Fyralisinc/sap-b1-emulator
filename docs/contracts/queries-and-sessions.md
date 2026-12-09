@@ -1,6 +1,6 @@
 # Phase 2 contract
 
-This extends the `sl-v4-2405-poll` profile in [Phase 1](PHASE1.md). The
+This extends the `sl-v4-2405-poll` profile in [Phase 1](purchasing-basics.md). The
 ordinary instance starts with empty business collections. Tests create their
 own records and state directory. SAP's [Service Layer guide, sections 3.1–3.6](https://help.sap.com/doc/fc2f5477516c404c8bf9ad1315a17238/10.0/en-US/Working_with_SAP_Business_One_Service_Layer.pdf)
 and [API reference](https://help.sap.com/doc/056f69366b5345a386bb8149f1700c19/10.0/en-US/Service%20Layer%20API%20Reference.html)
