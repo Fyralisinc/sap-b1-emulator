@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Run the local SAP Business One emulator."""
+
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import sys
+from contextlib import closing
+from hashlib import sha256
+from tempfile import TemporaryDirectory
+
+from b1emu_lib.profiles import EVENTS, POLL, PROFILES
+
+ROOT = Path(__file__).resolve().parent
+DEFAULT_STATE = Path(".b1emu")
+
+
+def credentials(args):
+    if not all(value and value.strip() == value for value in (args.company, args.username)):
+        raise ValueError("Company and username must be nonempty without surrounding whitespace.")
+    if args.password == "":
+        raise ValueError("Password must be nonempty.")
+    password = args.password if args.password is not None else secrets.token_urlsafe(24)
+    return {"company": args.company, "username": args.username, "password": password}
+
+
+def write_config(config, settings):
+    json.dump(settings, config, indent=2)
+    config.write("\n")
+
+
+def initialize(args):
+    configuration = credentials(args)
+    directory = args.state_dir
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config_path = directory / "config.json"
+    if any((directory / filename).exists() for filename in (
+        "config.json", "key.pem", "cert.pem", "state.sqlite3",
+    )):
+        raise ValueError(f"An emulator state directory already exists at {directory}.")
+    with TemporaryDirectory(dir=directory) as staging:
+        temporary = Path(staging)
+        subprocess.run(
+            [
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-days", "365", "-subj", "/CN=localhost",
+                "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+                "-addext", "extendedKeyUsage=serverAuth",
+                "-keyout", str(temporary / "key.pem"), "-out", str(temporary / "cert.pem"),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        with open(config_path, "x", encoding="utf-8", opener=_private_file) as config:
+            (temporary / "key.pem").replace(directory / "key.pem")
+            (temporary / "cert.pem").replace(directory / "cert.pem")
+            write_config(config, configuration)
+    print(f"Initialized {directory.resolve()}")
+    print(f"Login settings are in {config_path.resolve()}")
+
+
+def _private_file(path, flags):
+    return os.open(path, flags, 0o600)
+
+
+def add_user(args):
+    user = {**credentials(args), "role": args.role}
+    if args.sql_query_execute:
+        user["sql_execute"] = True
+    config_path = args.state_dir / "config.json"
+    with open(args.state_dir / "users.lock", "a", opener=_private_file) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        settings = json.loads(config_path.read_text(encoding="utf-8"))
+        users = settings.setdefault("users", [])
+        if any(
+            account["company"] == user["company"] and account["username"] == user["username"]
+            for account in (settings, *users)
+        ):
+            raise ValueError("That company and username already have an account.")
+        users.append(user)
+        with TemporaryDirectory(dir=args.state_dir) as staging:
+            temporary = Path(staging) / "config.json"
+            with open(temporary, "x", encoding="utf-8", opener=_private_file) as config:
+                write_config(config, settings)
+            temporary.replace(config_path)
+    print(f"Added {args.role} account {args.username} for {args.company}.")
+    print(f"Login settings are in {config_path.resolve()}")
+
+
+def serve(args):
+    from b1emu_lib.service import make_server
+    from b1emu_lib.state import Store
+
+    directory = args.state_dir
+    listen = ipaddress.ip_address(args.listen)
+    if getattr(listen, "scope_id", None):
+        raise ValueError("Use an unscoped IPv4 or IPv6 listen address.")
+    if bool(args.tls_cert) != bool(args.tls_key):
+        raise ValueError("Provide --tls-cert and --tls-key together.")
+    certificate = args.tls_cert or directory / "cert.pem"
+    private_key = args.tls_key or directory / "key.pem"
+    settings = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(certificate, private_key)
+
+    event_options = None
+    if args.profile == EVENTS:
+        event_options = {
+            "retry_seconds": args.event_retry_seconds, "retry_count": args.event_retry_count,
+            "timeout_seconds": args.event_timeout_seconds, "ttl_seconds": args.event_ttl_seconds,
+            "retention_seconds": args.event_retention_seconds,
+        }
+    with closing(Store(directory / "state.sqlite3", profile=args.profile)) as store, make_server(
+        str(listen), args.port, store, **settings,
+        page_size=args.page_size, session_timeout_seconds=args.session_timeout_seconds,
+        profile=args.profile, event_options=event_options, path_prefix=args.path_prefix,
+    ) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        host = f"[{listen}]" if listen.version == 6 else str(listen)
+        print(f"https://{host}:{server.server_port}{server.root}", flush=True)
+        print(f"Server certificate: {certificate.resolve()}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+def run_tests(_args):
+    return subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+        cwd=ROOT,
+        check=False,
+    ).returncode
+
+
+def configured_company(args):
+    settings = json.loads((args.state_dir / "config.json").read_text(encoding="utf-8"))
+    company = settings["company"] if args.company is None else args.company
+    if company not in {user["company"] for user in (settings, *settings.get("users", []))}:
+        raise ValueError("The requested company is absent from this emulator configuration.")
+    return company
+
+
+def configure_valuation(args):
+    from b1emu_lib.state import StateError, Store
+
+    company = configured_company(args)
+    accounts = {}
+    for option in args.account:
+        role, separator, code = option.partition("=")
+        if not separator or role in accounts:
+            raise ValueError("Supply each account override once as ROLE=CODE.")
+        accounts[role] = code
+    with closing(Store(args.state_dir / "state.sqlite3")) as store:
+        try:
+            store.configure_valuation(company, args.mode, args.cost_scope, accounts, method=args.method)
+        except StateError as error:
+            raise ValueError(str(error)) from None
+    print(f"Configured {args.mode} {args.method} valuation by {args.cost_scope} for {company}.")
+
+
+def recalculate_costs(args):
+    from b1emu_lib.state import StateError, Store
+
+    company = configured_company(args)
+    database = args.state_dir / "state.sqlite3"
+    with closing(Store(database if database.exists() or args.apply else ":memory:")) as store:
+        try:
+            result = store.recalculate_costs(company, args.mode, date=args.posting_date, apply=args.apply)
+        except StateError as error:
+            raise ValueError(str(error)) from None
+    print(json.dumps(result, indent=2))
+
+
+def configure_gross_profit(args):
+    from b1emu_lib.state import StateError, Store
+
+    company = configured_company(args)
+    with closing(Store(args.state_dir / "state.sqlite3")) as store:
+        try:
+            if args.item is None:
+                store.configure_gross_profit(company, args.base)
+            else:
+                store.set_gross_profit_price(company, args.base, args.item, args.price)
+        except StateError as error:
+            raise ValueError(str(error)) from None
+    print(f"Configured gross-profit base {args.base} for {company}.")
+
+
+def export(args):
+    from b1emu_lib.reporting import (
+        ENTITIES, export_bundle, project, write_database_snapshot, write_sqlite_snapshot,
+    )
+    from b1emu_lib.state import Store
+
+    company = configured_company(args)
+    database_output = args.format in ("sqlite", "sqlserver", "hana")
+    if database_output and args.base:
+        raise ValueError("Database outputs are full snapshots. --base is available for csv and jsonl.")
+    database = args.state_dir / "state.sqlite3"
+    with closing(Store(database if database.exists() else ":memory:")) as store:
+        rows = project(store.snapshot(company, ENTITIES, include_reporting_data=True))
+    if args.format == "sqlite":
+        write_sqlite_snapshot(args.output, rows)
+    elif database_output:
+        write_database_snapshot(args.output, rows, args.format)
+    else:
+        source = sha256((args.state_dir / "cert.pem").read_bytes()).hexdigest()
+        export_bundle(args.output, company, source, rows, args.format, args.base)
+    print(args.output.resolve())
+
+
+def document_extensions(args):
+    from b1emu_lib.state import StateError, Store
+
+    company = configured_company(args)
+    profile = json.loads(args.schema.read_text(encoding="utf-8"))
+    with closing(Store(args.state_dir / "state.sqlite3")) as store:
+        try:
+            store.configure_document_extensions(company, args.entity, profile)
+        except StateError as error:
+            raise ValueError(str(error)) from None
+    print(f"Configured extensions for {args.entity} in {company}.")
+
+
+def export_custom(args):
+    from b1emu_lib.custom_reports import write_custom_export
+    from b1emu_lib.state import Store
+
+    company = configured_company(args)
+    profile = json.loads(args.profile.read_text(encoding="utf-8"))
+    database = args.state_dir / "state.sqlite3"
+    with closing(Store(database if database.exists() else ":memory:")) as store:
+        write_custom_export(store, company, profile, args.output)
+    print(args.output.resolve())
+
+
+def resource_capacity(args):
+    from b1emu_lib.state import StateError, Store
+
+    company = configured_company(args)
+    database = args.state_dir / "state.sqlite3"
+    with closing(Store(database if args.profile or database.exists() else ":memory:")) as store:
+        try:
+            if args.profile:
+                store.configure_resource_capacity(company, json.loads(args.profile.read_text(encoding="utf-8")))
+            else:
+                result = store.resource_capacity_plan(company, args.from_date, args.through_date, args.direction)
+                print(json.dumps(result, indent=2))
+        except StateError as error:
+            raise ValueError(str(error)) from None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    init = commands.add_parser("init", help="create empty local company configuration")
+    init.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    init.add_argument("--company", default="LOCAL")
+    init.add_argument("--username", default="manager")
+    init.add_argument("--password", help="override the generated password for local tests")
+    init.set_defaults(run=initialize)
+
+    user = commands.add_parser("add-user", help="add a local company account")
+    user.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    user.add_argument("--company", required=True)
+    user.add_argument("--username", required=True)
+    user.add_argument("--role", choices=["reader", "writer"], required=True)
+    user.add_argument("--password", help="override the generated password for local tests")
+    user.add_argument("--sql-query-execute", action="store_true", help="grant reader access to named SQL queries")
+    user.set_defaults(run=add_user)
+
+    valuation = commands.add_parser("configure-valuation", help="enable inventory valuation for a company")
+    valuation.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    valuation.add_argument("--company", help="company to configure (defaults to the initial company)")
+    valuation.add_argument("--mode", choices=("perpetual", "nonperpetual"), required=True)
+    valuation.add_argument("--cost-scope", choices=("warehouse", "company"), default="warehouse")
+    valuation.add_argument("--method", choices=("moving-average", "fifo", "standard", "serial-batch"), default="moving-average")
+    valuation.add_argument("--account", metavar="ROLE=CODE", action="append", default=[],
+                           help="override a local accounting role (repeatable)")
+    valuation.set_defaults(run=configure_valuation)
+
+    recalc = commands.add_parser("recalculate-costs", help="preview or post serial/batch cost recalculation")
+    recalc.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    recalc.add_argument("--company", help="company to recalculate (defaults to the initial company)")
+    recalc.add_argument("--mode", choices=("production", "gross-profit"), required=True)
+    recalc.add_argument("--posting-date", metavar="YYYY-MM-DD", help="posting date for resulting adjustments")
+    recalc.add_argument("--apply", action="store_true", help="commit the adjustments (default is a preview)")
+    recalc.set_defaults(run=recalculate_costs)
+
+    for name, help_text in (
+        ("configure-gross-profit", "select a default sales gross-profit base"),
+        ("set-gross-profit-price", "set an item reference price for list or last evaluated pricing"),
+    ):
+        profit = commands.add_parser(name, help=help_text)
+        profit.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+        profit.add_argument("--company", help="company to configure (defaults to the initial company)")
+        profit.add_argument("--base", type=int, required=True, help="SAP GrossBase code or positive price list number")
+        if name == "set-gross-profit-price":
+            profit.add_argument("--item", required=True)
+            profit.add_argument("--price", required=True, help="local currency price per inventory unit")
+        else:
+            profit.set_defaults(item=None)
+        profit.set_defaults(run=configure_gross_profit)
+
+    start = commands.add_parser("serve", help="start the HTTPS Service Layer")
+    start.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    start.add_argument("--port", type=int, choices=range(65536), metavar="PORT", default=50000)
+    start.add_argument("--listen", default="127.0.0.1", help="IPv4 or IPv6 bind address")
+    start.add_argument("--path-prefix", default="", help="optional gateway path before /b1s")
+    start.add_argument("--tls-cert", type=Path, help="PEM certificate and optional intermediate chain")
+    start.add_argument("--tls-key", type=Path, help="PEM private key for --tls-cert")
+    start.add_argument("--profile", choices=PROFILES, default=POLL)
+    start.add_argument("--page-size", type=int, default=20)
+    start.add_argument("--session-timeout-seconds", type=int, default=1800)
+    start.add_argument("--event-retry-seconds", type=float, default=2)
+    start.add_argument("--event-retry-count", type=int, default=3)
+    start.add_argument("--event-timeout-seconds", type=float, default=10)
+    start.add_argument("--event-ttl-seconds", type=float, default=86400)
+    start.add_argument("--event-retention-seconds", type=float, default=2592000)
+    start.set_defaults(run=serve)
+
+    report = commands.add_parser("export", help="capture a company reporting bundle or database load script")
+    report.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    report.add_argument("--company", help="company to export (defaults to the initial company)")
+    report.add_argument("--output", type=Path, required=True)
+    report.add_argument("--format", choices=("csv", "jsonl", "sqlite", "sqlserver", "hana"), default="csv")
+    report.add_argument("--base", type=Path, help="full CSV/JSONL bundle to compare against for a change export")
+    report.set_defaults(run=export)
+
+    extensions = commands.add_parser("configure-document-extensions", help="configure company trade UDFs and a weighbridge contract")
+    extensions.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    extensions.add_argument("--company", help="company to configure (defaults to the initial company)")
+    extensions.add_argument("--entity", required=True)
+    extensions.add_argument("--schema", type=Path, required=True)
+    extensions.set_defaults(run=document_extensions)
+
+    custom = commands.add_parser("export-custom", help="write a custom CSV, JSON Lines, or XLSX trade report")
+    custom.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    custom.add_argument("--company", help="company to export (defaults to the initial company)")
+    custom.add_argument("--profile", type=Path, required=True)
+    custom.add_argument("--output", type=Path, required=True)
+    custom.set_defaults(run=export_custom)
+
+    capacity = commands.add_parser("configure-resource-capacity", help="set resource calendars and production routes")
+    capacity.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    capacity.add_argument("--company", help="company to configure (defaults to the initial company)")
+    capacity.add_argument("--profile", type=Path, required=True)
+    capacity.set_defaults(run=resource_capacity)
+
+    plan = commands.add_parser("capacity-plan", help="calculate a read-only production resource schedule")
+    plan.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
+    plan.add_argument("--company", help="company to plan (defaults to the initial company)")
+    plan.add_argument("--from", dest="from_date", required=True, metavar="YYYY-MM-DD")
+    plan.add_argument("--through", dest="through_date", required=True, metavar="YYYY-MM-DD")
+    plan.add_argument("--direction", choices=("forward", "backward"), default="backward")
+    plan.set_defaults(run=resource_capacity, profile=None)
+
+    test = commands.add_parser("test", help="run disposable local HTTPS acceptance tests")
+    test.set_defaults(run=run_tests)
+
+    args = parser.parse_args()
+    try:
+        return args.run(args) or 0
+    except subprocess.CalledProcessError as error:
+        print(error.stderr.decode(errors="replace").strip() or str(error), file=sys.stderr)
+    except (OSError, ValueError) as error:
+        print(f"b1emu: {error}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,5 @@
+.b1emu/
+state.sqlite3*
+key.pem
+__pycache__/
+*.py[cod]
